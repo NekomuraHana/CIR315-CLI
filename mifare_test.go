@@ -24,11 +24,11 @@ func TestClassicAPDUs(t *testing.T){
  if err:=s.ConnectReader("CIR315");err!=nil{t.Fatal(err)}
  if err:=s.ConnectCard(CardClassic);err!=nil{t.Fatal(err)}
  if err:=s.Auth(4,0x60,0,[]byte{1,2,3,4,5,6});err!=nil{t.Fatal(err)}
- data,err:=s.Read(4);if err!=nil{t.Fatal(err)}
+ data,err:=s.Read(4,16);if err!=nil{t.Fatal(err)}
  if !reflect.DeepEqual(data,[]byte{0x12,0x34}){t.Fatalf("read=%x",data)}
  want:=[][]byte{{0xFF,0x82,0,0,6,1,2,3,4,5,6},{0xFF,0x86,0,0,5,1,0,4,0x60,0},{0xFF,0xB0,0,4,16}}
  if !reflect.DeepEqual(f.commands,want){t.Fatalf("got %x want %x",f.commands,want)}
- if _,err:=s.Read(8);err==nil{t.Fatal("cross-sector read without auth accepted")}
+ if _,err:=s.Read(8,16);err==nil{t.Fatal("cross-sector read without auth accepted")}
 }
 func TestWriteProtection(t *testing.T){
  f:=&fakePCSC{readers:[]string{"CIR315"}}
@@ -56,4 +56,51 @@ func TestInteractiveCLI(t *testing.T){
  var output,errors bytes.Buffer
  code:=run(s,nil,strings.NewReader("list\nconnectReader \"CIR315 A\"\nconnectCard ultralight\ncardUID\nexit\n"),&output,&errors)
  if code!=0||errors.Len()>0||!strings.Contains(output.String(),"CIR315 A"){t.Fatalf("code=%d output=%s errors=%s",code,output.String(),errors.String())}
+}
+
+func TestUltralightLengths(t *testing.T){
+ for _,size:=range []byte{4,8,12,16}{
+  f:=&fakePCSC{}
+  s:=&Session{Device:f,CardConnected:true,Type:CardUltralight}
+  if _,err:=s.Read(4,size);err!=nil{t.Fatal(err)}
+  if !bytes.Equal(f.commands[0],[]byte{0xFF,0xB0,0,4,size}){t.Fatalf("read command=%x",f.commands)}
+ }
+ for _,size:=range []int{4,16}{
+  f:=&fakePCSC{}
+  s:=&Session{Device:f,CardConnected:true,Type:CardUltralight}
+  data:=make([]byte,size)
+  for i:=range data{data[i]=byte(i)}
+  if err:=s.Write(4,data);err!=nil{t.Fatal(err)}
+  want:=append([]byte{0xFF,0xD6,0,4,byte(size)},data...)
+  if len(f.commands)!=1||!bytes.Equal(f.commands[0],want){t.Fatalf("write command=%x, want %x",f.commands,want)}
+ }
+}
+func TestInvalidLengths(t *testing.T){
+ f:=&fakePCSC{}
+ s:=&Session{Device:f,CardConnected:true,Type:CardUltralight}
+ for _,size:=range []byte{0,1,5,20,255}{
+  if _,err:=s.Read(4,size);err==nil{t.Fatalf("invalid read size accepted: %d",size)}
+ }
+ for _,size:=range []int{0,3,8,12,17,272}{
+  if err:=s.Write(4,make([]byte,size));err==nil{t.Fatalf("invalid write size accepted: %d",size)}
+ }
+ if err:=s.Write(3,make([]byte,16));err==nil{t.Fatal("protected page accepted for 16-byte write")}
+ s.Type=CardClassic;s.AuthenticatedSector=1
+ if _,err:=s.Read(4,4);err==nil{t.Fatal("Classic accepted short read")}
+ if err:=s.Write(4,make([]byte,4));err==nil{t.Fatal("Classic accepted short write")}
+ if len(f.commands)!=0{t.Fatalf("unexpected APDUs: %x",f.commands)}
+}
+func TestCLIReadLength(t *testing.T){
+ f:=&fakePCSC{}
+ s:=&Session{Device:f,CardConnected:true,Type:CardUltralight}
+ var out bytes.Buffer
+ for _,args:=range [][]string{{"cardRead","4"},{"cardRead","4","16"},{"cardRead","4","0x08"}}{
+  if err:=execute(s,args,&out);err!=nil{t.Fatal(err)}
+ }
+ want:=[][]byte{{0xFF,0xB0,0,4,4},{0xFF,0xB0,0,4,16},{0xFF,0xB0,0,4,8}}
+ if !reflect.DeepEqual(f.commands,want){t.Fatalf("got %x, want %x",f.commands,want)}
+ for _,size:=range []string{"0","256","abc"}{
+  if err:=execute(s,[]string{"cardRead","4",size},&out);err==nil{t.Fatalf("invalid length accepted: %s",size)}
+ }
+ if len(f.commands)!=3{t.Fatal("unexpected APDU for invalid length")}
 }

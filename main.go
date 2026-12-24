@@ -37,9 +37,14 @@ func execute(s *Session,args []string,out io.Writer)error{
   key,err:=parseHexBytes(args[4]);if err!=nil{return err}
   return s.Auth(block,keyType,slot,key)
  case "cardRead":
-  if len(args)!=2{return fmt.Errorf("usage: cardRead <block-or-page>")}
+  if len(args)!=2&&len(args)!=3{return fmt.Errorf("usage: cardRead <block-or-page> [length]")}
   block,err:=parseBlock(args[1]);if err!=nil{return err}
-  data,err:=s.Read(block);if err!=nil{return err}
+  size:=byte(16)
+  if s.Type==CardUltralight{size=4}
+  if len(args)==3{
+   size,err=parseBlock(args[2]);if err!=nil{return err}
+  }
+  data,err:=s.Read(block,size);if err!=nil{return err}
   fmt.Fprintln(out,strings.ToUpper(hex.EncodeToString(data)))
  case "cardWrite":
   if len(args)!=3{return fmt.Errorf("usage: cardWrite <block-or-page> <hex-data>")}
@@ -47,7 +52,7 @@ func execute(s *Session,args []string,out io.Writer)error{
   data,err:=parseHexBytes(args[2]);if err!=nil{return err}
   return s.Write(block,data)
  case "help":
-  fmt.Fprintln(out,"list | connectReader <name> | connectCard <classic|ultralight> | disconnectCard | cardUID | cardAuth <block> <A|B> <slot> <key-hex> | cardRead <block/page> | cardWrite <block/page> <hex-data> | exit")
+  fmt.Fprintln(out,"list | connectReader <name> | connectCard <classic|ultralight> | disconnectCard | cardUID | cardAuth <block> <A|B> <slot> <key-hex> | cardRead <block/page> [length] | cardWrite <block/page> <hex-data> | exit")
  default:
   return fmt.Errorf("unknown command %q; type help",args[0])
  }

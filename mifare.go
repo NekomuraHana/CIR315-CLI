@@ -78,31 +78,30 @@ func(s *Session)Auth(block,keyType,slot byte,key []byte)error{
  s.AuthenticatedSector=classicSector(block)
  return nil
 }
-func(s *Session)Read(block byte)([]byte,error){
- var size byte
+func(s *Session)Read(block, size byte)([]byte,error){
  switch s.Type{
  case CardClassic:
   if s.AuthenticatedSector!=classicSector(block){return nil,errors.New("run cardAuth for target sector first")}
-  size=16
- case CardUltralight:size=4
+  if size!=16{return nil,errors.New("Classic read length must be 16 bytes")}
+ case CardUltralight:
+  if size!=4&&size!=8&&size!=12&&size!=16{return nil,errors.New("Ultralight read length must be 4, 8, 12 or 16 bytes")}
  default:return nil,errors.New("run connectCard first")
  }
  return s.send([]byte{0xFF,0xB0,0,block,size})
 }
 func(s *Session)Write(block byte,data []byte)error{
- var size int
  switch s.Type{
  case CardClassic:
   if s.AuthenticatedSector!=classicSector(block){return errors.New("run cardAuth for target sector first")}
   if block==0||isClassicTrailer(block){return errors.New("manufacturer/sector trailer block write blocked")}
-  size=16
+  if len(data)!=16{return fmt.Errorf("Classic write length must be 16 bytes, got %d",len(data))}
  case CardUltralight:
   if block<4{return errors.New("Ultralight manufacturer/OTP/lock page write blocked")}
-  size=4
+  if len(data)!=4&&len(data)!=16{return fmt.Errorf("Ultralight write length must be 4 or 16 bytes, got %d",len(data))}
  default:return errors.New("run connectCard first")
  }
- if len(data)!=size{return fmt.Errorf("expected %d bytes, got %d",size,len(data))}
- apdu:=append([]byte{0xFF,0xD6,0,block,byte(size)},data...)
+ // Let the reader choose the RF command based on Lc; do not split 16-byte writes.
+ apdu:=append([]byte{0xFF,0xD6,0,block,byte(len(data))},data...)
  _,err:=s.send(apdu);return err
 }
 func parseBlock(text string)(byte,error){
