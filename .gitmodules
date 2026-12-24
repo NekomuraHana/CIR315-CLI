@@ -1,0 +1,3 @@
+[submodule "codingAgentRule"]
+	path = codingAgentRule
+	url = https://github.com/NekomuraHana/coding-agent-rules.git
